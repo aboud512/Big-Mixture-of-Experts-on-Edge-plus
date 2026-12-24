@@ -77,6 +77,7 @@ class ModelRunRepository(
 
     suspend fun recoverInterrupted() = withContext(io) {
         dao.recoverInterrupted(System.currentTimeMillis())
+        dao.clearStaleCurrent()
     }
 
     suspend fun recordGeneration(modelPath: String, generatedTokens: Int, tokensPerSecond: Double?) = withContext(io) {
