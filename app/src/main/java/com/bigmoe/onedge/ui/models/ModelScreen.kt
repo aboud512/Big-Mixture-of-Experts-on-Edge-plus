@@ -191,6 +191,7 @@ fun ModelScreen(
                 item {
                     ModelRunHistoryCard(
                         runs = ui.modelRuns,
+                        loadingRunId = ui.loadingRunId,
                         canLoad = viewModel::canLoadRun,
                         onLoadAgain = viewModel::loadRunAgain,
                         onDelete = viewModel::deleteModelRun
@@ -426,6 +427,7 @@ internal fun PendingLoadDialog(viewModel: ModelViewModel, pending: PendingLoad) 
 @Composable
 private fun ModelRunHistoryCard(
     runs: List<ModelRunEntity>,
+    loadingRunId: String?,
     canLoad: (ModelRunEntity) -> Boolean,
     onLoadAgain: (String) -> Unit,
     onDelete: (String) -> Unit
@@ -484,8 +486,8 @@ private fun ModelRunHistoryCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(
                             onClick = { onLoadAgain(run.id) },
-                            enabled = !run.isCurrent && run.status != ModelRunEntity.LOADING && canLoad(run)
-                        ) { Text(tr("Load again")) }
+                            enabled = loadingRunId == null && !run.isCurrent && run.status != ModelRunEntity.LOADING && canLoad(run)
+                        ) { Text(if (loadingRunId == run.id) tr("Loading…") else tr("Load again")) }
                         TextButton(onClick = { onDelete(run.id) }) { Text(tr("Remove")) }
                         if (!File(run.modelPath).isFile) {
                             Text(tr("Model file missing"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
