@@ -57,7 +57,7 @@ import java.io.File
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import com.bigmoe.onedge.core.EngineState
-import com.bigmoe.onedge.core.ModelFacts
+import com.bigmoe.onedge.core.GgufModelFacts
 import com.bigmoe.onedge.core.ModelKind
 import com.bigmoe.onedge.core.ModelFile
 import com.bigmoe.onedge.core.ModelManager
@@ -460,7 +460,7 @@ private fun ProjectorPicker(
 }
 
 @Composable
-private fun ModelFactsRows(facts: ModelFacts, modelSizeBytes: Long?) {
+private fun ModelFactsRows(facts: GgufModelFacts, modelSizeBytes: Long?) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
