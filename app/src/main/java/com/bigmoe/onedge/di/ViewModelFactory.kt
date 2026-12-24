@@ -48,6 +48,7 @@ class AppViewModelFactory(
                 engineController = container.engineController,
                 settingsDataStore = container.settingsDataStore,
                 autoSaveStore = container.autoSaveStore,
+                modelRunRepository = container.modelRunRepository,
                 totalRamBytes = { container.totalRamBytes() }
             ) as T
             modelClass.isAssignableFrom(FileViewModel::class.java) -> FileViewModel(
