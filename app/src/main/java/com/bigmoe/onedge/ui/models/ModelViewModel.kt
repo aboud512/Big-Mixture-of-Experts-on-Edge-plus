@@ -310,12 +310,13 @@ class ModelViewModel(
         var error = engineController.loadModel(path, config, activeProjector, draftPath)
 
         // A mismatched or damaged projector should not make an otherwise valid text model unusable.
-        if (error != null && activeProjector != null) {
+        val attemptedProjector = activeProjector
+        if (error != null && attemptedProjector != null) {
             val projectorError = error
             val textOnlyError = engineController.loadModel(path, config, null, draftPath)
             if (textOnlyError == null) {
                 activeProjector = null
-                warning = tr("Loaded WITHOUT vision: the projector {0} failed ({1}).", File(mmprojPath).name, projectorError)
+                warning = tr("Loaded WITHOUT vision: the projector {0} failed ({1}).", File(attemptedProjector).name, projectorError)
             } else {
                 error = tr("{0} (with the projector: {1})", textOnlyError, projectorError)
             }
