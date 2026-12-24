@@ -52,7 +52,8 @@ data class ModelsUiState(
     val pendingLoad: PendingLoad? = null,
     val message: String? = null,
     val modelsDir: String = "",
-    val modelRuns: List<ModelRunEntity> = emptyList()
+    val modelRuns: List<ModelRunEntity> = emptyList(),
+    val loadingRunId: String? = null
 )
 
 class ModelViewModel(
@@ -73,6 +74,7 @@ class ModelViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), EngineSettings())
 
     private var importJob: Job? = null
+    private var historyLoadJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -252,7 +254,10 @@ class ModelViewModel(
      * The new attempt is itself recorded, including a failed or interrupted load.
      */
     fun loadRunAgain(id: String) {
-        viewModelScope.launch {
+        if (historyLoadJob?.isActive == true) return
+        historyLoadJob = viewModelScope.launch {
+            _uiState.update { it.copy(loadingRunId = id) }
+            try {
             val saved = modelRunRepository.getById(id)
             if (saved == null) {
                 _uiState.update { it.copy(message = tr("This saved model run is no longer available.")) }
@@ -269,11 +274,23 @@ class ModelViewModel(
                 _uiState.update { it.copy(message = tr("The saved model settings are not readable.")) }
                 return@launch
             }
+            // Recheck current storage/RAM constraints before replaying an old configuration.
+            val advice = withContext(Dispatchers.IO) {
+                ModelManager.adviseLoad(File(saved.modelPath), totalRamBytes(), config)
+            }
+            if (!advice.canLoad) {
+                _uiState.update { it.copy(message = advice.errors.joinToString("\n")) }
+                return@launch
+            }
             val missingProjector = saved.mmprojPath?.takeIf { !File(it).isFile }
             val projector = saved.mmprojPath?.takeIf { File(it).isFile }
-            val warning = missingProjector?.let {
-                tr("The saved vision projector {0} is missing; this run will load as text-only.", File(it).name)
+            val warnings = buildList {
+                missingProjector?.let {
+                    add(tr("The saved vision projector {0} is missing; this run will load as text-only.", File(it).name))
+                }
+                addAll(advice.warnings)
             }
+            val warning = warnings.takeIf { it.isNotEmpty() }?.joinToString("\n")
             val result = loadAndRecord(
                 path = saved.modelPath,
                 config = config,
@@ -282,6 +299,13 @@ class ModelViewModel(
                 initialWarning = warning
             )
             _uiState.update { it.copy(message = result) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(message = e.message ?: tr("Could not replay this model run.")) }
+            } finally {
+                _uiState.update { it.copy(loadingRunId = null) }
+            }
         }
     }
 
