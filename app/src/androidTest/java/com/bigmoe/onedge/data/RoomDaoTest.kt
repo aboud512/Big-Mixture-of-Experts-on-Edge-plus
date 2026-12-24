@@ -143,6 +143,74 @@ class RoomDaoTest {
     }
 
     @Test
+    fun modelRunHistoryPersistsLoadConfigAndGenerationMeasurements() = runBlocking {
+        val run = ModelRunEntity(
+            id = "run-1",
+            modelPath = "/models/model.gguf",
+            modelName = "model.gguf",
+            mmprojPath = "/models/mmproj.gguf",
+            draftPath = null,
+            loadConfigJson = """{"version":1,"ints":[],"floats":[]}""",
+            startedAt = 1000L
+        )
+        val dao = db.modelRunDao()
+        dao.insert(run)
+        dao.markLoaded(
+            id = run.id,
+            finishedAt = 2500L,
+            loadSeconds = 1.5,
+            mmprojPath = run.mmprojPath,
+            draftPath = null,
+            warningMessage = null
+        )
+        dao.addGenerationStats(run.modelPath, 64, 3.25, 5000L)
+
+        val saved = dao.getById(run.id)!!
+        assertEquals(ModelRunEntity.LOADED, saved.status)
+        assertTrue(saved.isCurrent)
+        assertEquals(1.5, saved.loadSeconds!!, 0.0)
+        assertEquals(64L, saved.totalGeneratedTokens)
+        assertEquals(3.25, saved.lastTokensPerSecond!!, 0.0)
+        assertEquals(5000L, saved.lastGenerationAt)
+
+        dao.markCurrentUnloaded()
+        val unloaded = dao.getById(run.id)!!
+        assertEquals(ModelRunEntity.UNLOADED, unloaded.status)
+        assertEquals(false, unloaded.isCurrent)
+    }
+
+    @Test
+    fun interruptedModelLoadIsRecoveredAndHistoryCanBePruned() = runBlocking {
+        val dao = db.modelRunDao()
+        dao.insert(
+            ModelRunEntity(
+                id = "interrupted",
+                modelPath = "/models/a.gguf",
+                modelName = "a.gguf",
+                loadConfigJson = "{}",
+                startedAt = 1000L
+            )
+        )
+        dao.insert(
+            ModelRunEntity(
+                id = "newer",
+                modelPath = "/models/b.gguf",
+                modelName = "b.gguf",
+                loadConfigJson = "{}",
+                startedAt = 2000L,
+                status = ModelRunEntity.FAILED
+            )
+        )
+
+        dao.recoverInterrupted(3000L)
+        assertEquals(ModelRunEntity.INTERRUPTED, dao.getById("interrupted")!!.status)
+        assertEquals("The app stopped while this model was loading.", dao.getById("interrupted")!!.errorMessage)
+        dao.prune(1)
+        assertEquals(null, dao.getById("interrupted"))
+        assertEquals("newer", dao.getRecent(10).single().id)
+    }
+
+    @Test
     fun clearAllRemovesEverything() = runBlocking {
         val s = repo.createNewSession("a")
         repo.addMessage(s.id, NewMessage(MessageRole.USER, "1"))
