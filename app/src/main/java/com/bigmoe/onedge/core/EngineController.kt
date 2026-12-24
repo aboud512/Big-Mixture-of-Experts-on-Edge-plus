@@ -229,7 +229,8 @@ class EngineController(
                     config = activeConfig,
                     draftModelPath = activeDraftPath,
                     loadWarning = warning,
-                    npuPrefillReady = info["npu_prefill"] == "ready"
+                    npuPrefillReady = info["npu_prefill"] == "ready",
+                    modelFacts = summary.toModelFacts()
                 )
             )
             null
