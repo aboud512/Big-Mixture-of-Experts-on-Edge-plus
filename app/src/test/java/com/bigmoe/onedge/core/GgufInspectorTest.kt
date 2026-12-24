@@ -15,6 +15,7 @@ class GgufInspectorTest {
     private class Gguf {
         val out = ByteArrayOutputStream()
         var kv = 0
+        var tensorCount = 0L
 
         private fun le(size: Int, fill: (ByteBuffer) -> Unit): ByteArray =
             ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).also(fill).array()
@@ -40,7 +41,7 @@ class GgufInspectorTest {
             val head = ByteArrayOutputStream()
             head.write("GGUF".toByteArray())
             head.write(le(4) { it.putInt(version.toInt()) })
-            head.write(le(8) { it.putLong(0) })        // tensor count
+            head.write(le(8) { it.putLong(tensorCount) }) // tensor count
             head.write(le(8) { it.putLong(kv.toLong()) })
             head.write(body)
             return head.toByteArray()
@@ -62,6 +63,66 @@ class GgufInspectorTest {
         assertEquals(ModelKind.MOE, r.kind)
         assertEquals(128, r.expertCount)
         assertEquals("qwen3moe", r.architecture)
+    }
+
+    @Test
+    fun modelFactsExposeHeaderValuesWithoutInventingMemoryEstimates() {
+        val g = Gguf().apply {
+            tensorCount = 9
+            string("general.architecture", "qwen3moe")
+            string("general.name", "Qwen MoE test")
+            uint32("qwen3moe.block_count", 48)
+            uint32("qwen3moe.expert_count", 128)
+            uint32("qwen3moe.expert_used_count", 8)
+            uint32("qwen3moe.context_length", 131072)
+            uint32("qwen3moe.embedding_length", 4096)
+            uint32("other.expert_used_count", 4)
+            uint32("split.no", 1)
+            uint32("split.count", 3)
+            uint32("split.tensors.count", 1200)
+        }
+
+        val facts = inspect(g).toModelFacts()
+        assertNotNull(facts)
+        assertEquals("qwen3moe", facts!!.architecture)
+        assertEquals(ModelKind.MOE, facts.kind)
+        assertEquals(128, facts.expertCount)
+        assertEquals(8, facts.expertUsedCount)
+        assertEquals(48, facts.physicalLayerCount)
+        assertEquals(48, facts.layerVisitsPerToken)
+        assertEquals(131072L, facts.contextLength)
+        assertEquals(4096L, facts.embeddingLength)
+        assertEquals(9L, facts.tensorCountInShard)
+        assertEquals(1200L, facts.totalTensorCount)
+        assertEquals(1L, facts.shardNo)
+        assertEquals(3L, facts.shardCount)
+    }
+
+    @Test
+    fun loopedModelFactsDistinguishStoredLayersFromLayerVisits() {
+        val facts = inspect(inklingMiniHeader()).toModelFacts()
+        assertNotNull(facts)
+        assertEquals(24, facts!!.physicalLayerCount)
+        assertEquals(48, facts.layerVisitsPerToken)
+    }
+
+    @Test
+    fun denseModelFactsDoNotInventExpertCounts() {
+        val g = Gguf().apply {
+            string("general.architecture", "llama")
+            uint32("llama.block_count", 32)
+            uint32("llama.context_length", 32768)
+        }
+        val facts = inspect(g).toModelFacts()
+        assertNotNull(facts)
+        assertEquals(ModelKind.DENSE, facts!!.kind)
+        assertEquals(0, facts.expertCount)
+        assertNull(facts.expertUsedCount)
+    }
+
+    @Test
+    fun unreadableHeaderHasNoModelFacts() {
+        assertNull(GgufInspector.inspect("not a GGUF".toByteArray().inputStream()).toModelFacts())
     }
 
     @Test
