@@ -790,5 +790,16 @@
 "“{0}” is too big for this phone to run safely.": "“{0}” أكبر من أن يعمل بأمان على هذا الهاتف.",
 "“{0}” will be removed from this phone. Your current settings stay as they are.": "سيتم حذف “{0}” من هذا الهاتف. تبقى إعداداتك الحالية كما هي.",
 "‹ Previous": "› السابق",
-"≈ %.1f tok/s (estimate)": "≈ %.1f رمز/ث (تقدير)"
+"≈ %.1f tok/s (estimate)": "≈ %.1f رمز/ث (تقدير)",
+  "Model intelligence": "معلومات الموديل",
+  "Architecture": "المعمارية",
+  "Model type": "نوع الموديل",
+  "Mixture of Experts (MoE)": "مزيج الخبراء (MoE)",
+  "Experts": "الخبراء",
+  "Layers": "الطبقات",
+  "Context length in GGUF": "حد السياق في GGUF",
+  "Embedding width": "عرض التضمين",
+  "Tensor descriptors": "واصفات Tensor",
+  "GGUF shards": "أجزاء GGUF",
+  "Size on disk": "الحجم على القرص"
 }
