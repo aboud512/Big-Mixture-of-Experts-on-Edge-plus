@@ -44,6 +44,15 @@ class GgufInspectorTest {
             head.write(le(8) { it.putLong(tensorCount) }) // tensor count
             head.write(le(8) { it.putLong(kv.toLong()) })
             head.write(body)
+            repeat(tensorCount.toInt()) { index ->
+                val name = "tensor_$index".toByteArray()
+                head.write(le(8) { it.putLong(name.size.toLong()) })
+                head.write(name)
+                head.write(le(4) { it.putInt(1) }) // one dimension
+                head.write(le(8) { it.putLong(1L) })
+                head.write(le(4) { it.putInt(0) }) // GGML_TYPE_F32
+                head.write(le(8) { it.putLong(index.toLong() * 64L) })
+            }
             return head.toByteArray()
         }
     }
