@@ -104,7 +104,10 @@ class ModelRunRepository(
         val needsDraft = config.spec.usesDraftFile(
             separateMtpDraftEnabled = run.draftPath != null
         )
-        if (needsDraft && (run.draftPath.isNullOrBlank() || !File(run.draftPath).isFile)) return false
+        if (needsDraft) {
+            val draft = run.draftPath ?: return false
+            if (draft.isBlank() || !File(draft).isFile) return false
+        }
         return true
     }
 }
