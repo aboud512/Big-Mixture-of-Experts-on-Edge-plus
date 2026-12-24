@@ -191,7 +191,9 @@ data class ModelInfo(
     val draftModelPath: String? = null,
     val loadWarning: String? = null,
     /** True only when the model load successfully initialized the requested HTP prefill path. */
-    val npuPrefillReady: Boolean = false
+    val npuPrefillReady: Boolean = false,
+    /** Header facts parsed before load; absent when this file is not a readable GGUF. */
+    val modelFacts: ModelFacts? = null
 )
 
 sealed interface EngineState {
