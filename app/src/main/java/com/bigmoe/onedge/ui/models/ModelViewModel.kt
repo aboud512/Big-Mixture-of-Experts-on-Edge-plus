@@ -289,6 +289,8 @@ class ModelViewModel(
         viewModelScope.launch { modelRunRepository.delete(id) }
     }
 
+    fun canLoadRun(run: ModelRunEntity): Boolean = modelRunRepository.canLoad(run)
+
     private suspend fun loadAndRecord(
         path: String,
         config: com.bigmoe.onedge.core.LoadConfig,
