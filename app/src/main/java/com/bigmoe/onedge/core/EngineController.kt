@@ -1,6 +1,7 @@
 package com.bigmoe.onedge.core
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -15,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -41,6 +43,12 @@ class EngineController(
     private val lifecycleMutex = Mutex()
     private val generating = AtomicBoolean(false)
 
+    // Coalesce memory-pressure updates and apply them only after the engine becomes idle.
+    private val pendingAdaptiveCacheBudgetMb = AtomicInteger(NO_PENDING_CACHE_BUDGET)
+    private val adaptiveCacheUpdateScheduled = AtomicBoolean(false)
+    private val adaptiveCacheScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    @Volatile private var appliedAdaptiveCacheBudgetMb: Int? = null
+
     @Volatile
     private var engineStateKey: String? = null
 
@@ -58,6 +66,57 @@ class EngineController(
 
     /** The loaded model, or null when none is ready. */
     fun loadedModel(): ModelInfo? = (_state.value as? EngineState.Ready)?.info
+
+    /** Read the active AUTO streaming cache capacity, if the native session is currently idle. */
+    fun adaptiveCacheBudgetMb(): Int? {
+        val config = loadedModel()?.config ?: return null
+        if (config.cacheMode != CacheMode.AUTO || config.mmapBaseline || generating.get()) return null
+        val budget = try { backend.cacheBudgetMb() } catch (_: Exception) { -1 }
+        return budget.takeIf { it > 0 }
+    }
+
+    /** Queue a temporary cache budget. Only AUTO MoE streaming sessions are eligible. */
+    fun requestAdaptiveCacheBudgetMb(targetMb: Int): Boolean {
+        val config = loadedModel()?.config ?: return false
+        if (config.cacheMode != CacheMode.AUTO || config.mmapBaseline) return false
+        val ceiling = if (config.cacheCeilMb > 0) config.cacheCeilMb else Int.MAX_VALUE
+        val minimumBudget = minOf(MIN_ADAPTIVE_CACHE_BUDGET_MB, ceiling)
+        if (ceiling <= 0) return false
+        pendingAdaptiveCacheBudgetMb.set(targetMb.coerceIn(minimumBudget, ceiling))
+        schedulePendingAdaptiveCacheBudgetUpdate()
+        return true
+    }
+
+    private fun schedulePendingAdaptiveCacheBudgetUpdate() {
+        if (!adaptiveCacheUpdateScheduled.compareAndSet(false, true)) return
+        adaptiveCacheScope.launch {
+            try {
+                while (!generating.get()) {
+                    val requested = pendingAdaptiveCacheBudgetMb.getAndSet(NO_PENDING_CACHE_BUDGET)
+                    if (requested == NO_PENDING_CACHE_BUDGET) break
+                    val config = loadedModel()?.config ?: continue
+                    if (config.cacheMode != CacheMode.AUTO || config.mmapBaseline) continue
+                    val ceiling = if (config.cacheCeilMb > 0) config.cacheCeilMb else Int.MAX_VALUE
+                    if (ceiling <= 0) continue
+                    val minimumBudget = minOf(MIN_ADAPTIVE_CACHE_BUDGET_MB, ceiling)
+                    val budget = requested.coerceIn(minimumBudget, ceiling)
+                    if (appliedAdaptiveCacheBudgetMb == budget) continue
+                    // A concurrent Kotlin caller may have claimed the engine; JNI also serializes on g_generate_mu.
+                    if (generating.get()) {
+                        pendingAdaptiveCacheBudgetMb.compareAndSet(NO_PENDING_CACHE_BUDGET, budget)
+                        break
+                    }
+                    val applied = try { backend.setCacheBudgetMb(budget) } catch (_: Throwable) { false }
+                    if (applied) appliedAdaptiveCacheBudgetMb = budget
+                }
+            } finally {
+                adaptiveCacheUpdateScheduled.set(false)
+                if (pendingAdaptiveCacheBudgetMb.get() != NO_PENDING_CACHE_BUDGET && !generating.get()) {
+                    schedulePendingAdaptiveCacheBudgetUpdate()
+                }
+            }
+        }
+    }
 
     /** Native implementation reads atomics only: no lifecycle lock or second inference session. */
     fun performanceSnapshot(): InferenceTelemetry? {
@@ -113,6 +172,8 @@ class EngineController(
             // uses mmap because its tensors belong to a different GGUF/offset map.
             val config = applyAutoMode(req, kind)
             engineStateKey = null
+            pendingAdaptiveCacheBudgetMb.set(NO_PENDING_CACHE_BUDGET)
+            appliedAdaptiveCacheBudgetMb = null
             _state.value = EngineState.Loading(modelPath, System.currentTimeMillis())
             val csv = if (config.metricsCsv) csvPathProvider() else null
             var activeConfig = config
@@ -176,6 +237,9 @@ class EngineController(
     }
 
     companion object {
+        private const val NO_PENDING_CACHE_BUDGET = -1
+        private const val MIN_ADAPTIVE_CACHE_BUDGET_MB = 1500
+
         /** How long an in-app generation waits for a cancelled API generation to unwind. */
         const val PREEMPT_WAIT_MS = 30_000L
         const val API_MAX_QUEUED = 8
@@ -196,6 +260,8 @@ class EngineController(
             engineStateKey = null
             try { backend.free() } catch (_: Throwable) {}
             _state.value = EngineState.Unloaded
+            pendingAdaptiveCacheBudgetMb.set(NO_PENDING_CACHE_BUDGET)
+            appliedAdaptiveCacheBudgetMb = null
         }
     }
 
@@ -222,6 +288,7 @@ class EngineController(
             DecisionResult(ok = false, error = "Native decide crashed: ${t.message ?: t.javaClass.simpleName}")
         } finally {
             generating.set(false)
+            schedulePendingAdaptiveCacheBudgetUpdate()
         }
     }
 
@@ -288,6 +355,7 @@ class EngineController(
         } finally {
             if (!completed) engineStateKey = null // collector cancelled mid-flight: be conservative
             generating.set(false)
+            schedulePendingAdaptiveCacheBudgetUpdate()
         }
     }
 
@@ -335,6 +403,7 @@ class EngineController(
                         activeApiLease = null
                         generating.set(false)
                         apiQueue.unlock()
+                        schedulePendingAdaptiveCacheBudgetUpdate()
                     }
                     activeApiLease = lease
                     locked = false // the lease owns the queue slot now

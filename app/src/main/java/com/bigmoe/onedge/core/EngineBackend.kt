@@ -24,6 +24,12 @@ interface EngineBackend {
     /** Reasoning effort for the next turns on a model that reads one; ignored elsewhere. Fakes need no change. */
     fun setReasoningEffort(effort: String) {}
 
+    /** Current expert-cache capacity in MiB, or -1 when unavailable. */
+    fun cacheBudgetMb(): Int = -1
+
+    /** Set the expert-cache budget in MiB between generations. */
+    fun setCacheBudgetMb(mib: Int): Boolean = false
+
     /** Blocking; see [NativeGenerationCallback]. */
     fun generate(
         system: String,
@@ -212,6 +218,17 @@ class NativeEngineBackend(private val bridge: EngineNativeBridge) : EngineBacken
 
     override fun setReasoningEffort(effort: String) = bridge.nativeSetReasoningEffort(effort)
 
+    override fun cacheBudgetMb(): Int = try {
+        bridge.nativeCacheBudgetMb()
+    } catch (_: UnsatisfiedLinkError) {
+        -1 // Compatibility with older prebuilt native engines.
+    }
+
+    override fun setCacheBudgetMb(mib: Int): Boolean = try {
+        bridge.nativeSetCacheBudgetMb(mib)
+    } catch (_: UnsatisfiedLinkError) {
+        false // Compatibility with older prebuilt native engines.
+    }
 
     override fun free() = bridge.nativeFreeModel()
 }
