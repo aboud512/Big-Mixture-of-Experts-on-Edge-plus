@@ -20,6 +20,10 @@ class ModelRunRepository(
         dao.getRecent(ModelRunEntity.HISTORY_LIMIT)
     }
 
+    suspend fun getById(id: String): ModelRunEntity? = withContext(io) {
+        dao.getById(id)
+    }
+
     suspend fun beginLoad(
         modelPath: String,
         modelName: String,
