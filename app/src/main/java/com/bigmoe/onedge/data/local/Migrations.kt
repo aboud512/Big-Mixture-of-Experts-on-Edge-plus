@@ -33,3 +33,32 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         db.execSQL("ALTER TABLE chat_messages ADD COLUMN tool_ms INTEGER")
     }
 }
+
+/** Adds a separate, bounded model-load/run history without touching existing conversations. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS model_runs (
+                id TEXT NOT NULL,
+                model_path TEXT NOT NULL,
+                model_name TEXT NOT NULL,
+                mmproj_path TEXT,
+                draft_path TEXT,
+                load_config_json TEXT NOT NULL,
+                started_at INTEGER NOT NULL,
+                finished_at INTEGER,
+                status TEXT NOT NULL,
+                error_message TEXT,
+                warning_message TEXT,
+                load_seconds REAL,
+                total_generated_tokens INTEGER NOT NULL,
+                last_tokens_per_second REAL,
+                last_generation_at INTEGER,
+                is_current INTEGER NOT NULL,
+                PRIMARY KEY(id)
+            )""".trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_model_runs_started_at ON model_runs(started_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_model_runs_is_current ON model_runs(is_current)")
+    }
+}

@@ -1,0 +1,54 @@
+name: Android model run history tests
+
+on:
+  push:
+    branches:
+      - feat/model-run-history-android-2026-12-24
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-run-history-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  model-run-history:
+    name: Model run history tests and Android debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK, NDK and CMake
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+      - name: Run model-run config tests
+        run: |
+          ./gradlew --no-daemon \
+            :app:testDebugUnitTest \
+            --tests "com.bigmoe.onedge.data.local.ModelRunConfigCodecTest"
+      - name: Compile Room instrumented tests
+        run: ./gradlew --no-daemon :app:compileDebugAndroidTestKotlin
+      - name: Assemble CPU debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Upload CPU debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-run-history-cpu-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7

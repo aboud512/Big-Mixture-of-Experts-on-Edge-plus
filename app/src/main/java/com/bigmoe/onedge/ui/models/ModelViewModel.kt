@@ -11,6 +11,9 @@ import com.bigmoe.onedge.core.ModelFile
 import com.bigmoe.onedge.core.ModelManager
 import com.bigmoe.onedge.data.local.datastore.EngineSettings
 import com.bigmoe.onedge.data.local.AutoSaveStore
+import com.bigmoe.onedge.data.local.ModelRunConfigCodec
+import com.bigmoe.onedge.data.local.ModelRunRepository
+import com.bigmoe.onedge.data.local.entity.ModelRunEntity
 import com.bigmoe.onedge.data.local.datastore.EngineSettingsDataStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -47,7 +51,9 @@ data class ModelsUiState(
     val importProgress: ImportProgress? = null,
     val pendingLoad: PendingLoad? = null,
     val message: String? = null,
-    val modelsDir: String = ""
+    val modelsDir: String = "",
+    val modelRuns: List<ModelRunEntity> = emptyList(),
+    val loadingRunId: String? = null
 )
 
 class ModelViewModel(
@@ -55,6 +61,7 @@ class ModelViewModel(
     private val engineController: EngineController,
     private val settingsDataStore: EngineSettingsDataStore,
     private val autoSaveStore: AutoSaveStore,
+    private val modelRunRepository: ModelRunRepository,
     private val totalRamBytes: () -> Long
 ) : ViewModel() {
 
@@ -67,8 +74,14 @@ class ModelViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), EngineSettings())
 
     private var importJob: Job? = null
+    private var historyLoadJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            modelRunRepository.observeRecent().collect { runs ->
+                _uiState.update { it.copy(modelRuns = runs) }
+            }
+        }
         refresh()
     }
 
@@ -231,37 +244,137 @@ class ModelViewModel(
             val s = autoSaveStore.settingsForModelPath(path, base)
             val draftPath = if (s.spec.usesDraftFile(s.separateMtpDraftEnabled))
                 currentDraftPath?.takeIf { File(it).isFile } ?: modelManager.draftForModel(path) else null
-            val error = engineController.loadModel(path, s.toLoadConfig(), mmprojPath, draftPath)
-            if (error == null) {
-                settingsDataStore.updateLastModelPath(path)
-                settingsDataStore.updateLastMmprojPath(mmprojPath.orEmpty())
-                val warning = (engineState.value as? EngineState.Ready)?.info?.loadWarning
-                _uiState.update { it.copy(message = warning) }
-            } else if (mmprojPath != null) {
-                // The projector may be the problem (wrong model, damaged file): try again as a text-only model.
-                val textOnly = engineController.loadModel(path, s.toLoadConfig(), null, draftPath)
-                if (textOnly == null) {
-                    settingsDataStore.updateLastModelPath(path)
-                    settingsDataStore.updateLastMmprojPath("")
-                    val warning = (engineState.value as? EngineState.Ready)?.info?.loadWarning
-                    _uiState.update { it.copy(message = tr("Loaded WITHOUT vision: the projector {0} failed ({1}).", File(mmprojPath).name, error) + (warning?.let { " $it" } ?: "")) }
-                } else {
-                    _uiState.update { it.copy(message = tr("{0} (with the projector: {1})", textOnly, error)) }
+            val result = loadAndRecord(path, s.toLoadConfig(), mmprojPath, draftPath)
+            _uiState.update { it.copy(message = result) }
+        }
+    }
+
+    /**
+     * Replays a saved load-time configuration without changing the person's global Settings.
+     * The new attempt is itself recorded, including a failed or interrupted load.
+     */
+    fun loadRunAgain(id: String) {
+        if (historyLoadJob?.isActive == true) return
+        historyLoadJob = viewModelScope.launch {
+            _uiState.update { it.copy(loadingRunId = id) }
+            try {
+            val saved = modelRunRepository.getById(id)
+            if (saved == null) {
+                _uiState.update { it.copy(message = tr("This saved model run is no longer available.")) }
+                return@launch
+            }
+            if (!modelRunRepository.canLoad(saved)) {
+                _uiState.update {
+                    it.copy(message = tr("Cannot load this saved run: the model or required draft file is missing, or its settings are invalid."))
                 }
-            } else {
-                _uiState.update { it.copy(message = error) }
+                return@launch
+            }
+            val config = ModelRunConfigCodec.decode(saved.loadConfigJson)
+            if (config == null) {
+                _uiState.update { it.copy(message = tr("The saved model settings are not readable.")) }
+                return@launch
+            }
+            // Recheck current storage/RAM constraints before replaying an old configuration.
+            val advice = withContext(Dispatchers.IO) {
+                ModelManager.adviseLoad(File(saved.modelPath), totalRamBytes(), config)
+            }
+            if (!advice.canLoad) {
+                _uiState.update { it.copy(message = advice.errors.joinToString("\n")) }
+                return@launch
+            }
+            val missingProjector = saved.mmprojPath?.takeIf { !File(it).isFile }
+            val projector = saved.mmprojPath?.takeIf { File(it).isFile }
+            val warnings = buildList {
+                missingProjector?.let {
+                    add(tr("The saved vision projector {0} is missing; this run will load as text-only.", File(it).name))
+                }
+                addAll(advice.warnings)
+            }
+            val warning = warnings.takeIf { it.isNotEmpty() }?.joinToString("\n")
+            val result = loadAndRecord(
+                path = saved.modelPath,
+                config = config,
+                mmprojPath = projector,
+                draftPath = saved.draftPath?.takeIf { File(it).isFile },
+                initialWarning = warning
+            )
+            _uiState.update { it.copy(message = result) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(message = e.message ?: tr("Could not replay this model run.")) }
+            } finally {
+                _uiState.update { it.copy(loadingRunId = null) }
             }
         }
     }
 
+    fun deleteModelRun(id: String) {
+        viewModelScope.launch { modelRunRepository.delete(id) }
+    }
+
+    fun canLoadRun(run: ModelRunEntity): Boolean = modelRunRepository.canLoad(run)
+
+    private suspend fun loadAndRecord(
+        path: String,
+        config: com.bigmoe.onedge.core.LoadConfig,
+        mmprojPath: String?,
+        draftPath: String?,
+        initialWarning: String? = null
+    ): String? {
+        val runId = modelRunRepository.beginLoad(
+            modelPath = path,
+            modelName = File(path).name,
+            mmprojPath = mmprojPath,
+            draftPath = draftPath,
+            config = config
+        )
+        var activeProjector = mmprojPath
+        var warning = initialWarning
+        var error = engineController.loadModel(path, config, activeProjector, draftPath)
+
+        // A mismatched or damaged projector should not make an otherwise valid text model unusable.
+        val attemptedProjector = activeProjector
+        if (error != null && attemptedProjector != null) {
+            val projectorError = error
+            val textOnlyError = engineController.loadModel(path, config, null, draftPath)
+            if (textOnlyError == null) {
+                activeProjector = null
+                warning = tr("Loaded WITHOUT vision: the projector {0} failed ({1}).", File(attemptedProjector).name, projectorError)
+            } else {
+                error = tr("{0} (with the projector: {1})", textOnlyError, projectorError)
+            }
+        }
+
+        if (error != null) {
+            modelRunRepository.markFailed(runId, error, warning)
+            return error
+        }
+
+        val info = (engineState.value as? EngineState.Ready)?.info
+        val actualProjector = info?.mmprojPath ?: activeProjector
+        val actualDraft = info?.draftModelPath ?: draftPath
+        warning = warning ?: info?.loadWarning
+        modelRunRepository.markLoaded(runId, info?.loadSeconds, actualProjector, actualDraft, warning)
+        settingsDataStore.updateLastModelPath(path)
+        settingsDataStore.updateLastMmprojPath(actualProjector.orEmpty())
+        return warning
+    }
+
     fun unload() {
-        viewModelScope.launch { engineController.unload() }
+        viewModelScope.launch {
+            engineController.unload()
+            modelRunRepository.markCurrentUnloaded()
+        }
     }
 
     fun delete(path: String) {
         viewModelScope.launch {
             val loaded = (engineController.state.value as? EngineState.Ready)?.info?.path
-            if (loaded == path) engineController.unload()
+            if (loaded == path) {
+                engineController.unload()
+                modelRunRepository.markCurrentUnloaded()
+            }
             val ok = modelManager.delete(path)
             _uiState.update { it.copy(message = if (ok) tr("Deleted") else tr("Could not delete the file")) }
             refresh()

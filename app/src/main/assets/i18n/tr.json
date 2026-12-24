@@ -569,5 +569,21 @@
   "Embedding width": "Gömme genişliği",
   "Tensor descriptors": "Tensor tanımlayıcıları",
   "GGUF shards": "GGUF parçaları",
-  "Size on disk": "Diskteki boyut"
+  "Size on disk": "Diskteki boyut",
+  "Model run history": "Model çalıştırma geçmişi",
+  "Recent model loads are saved on this device. Load again restores the saved engine settings without changing your global Settings.": "Son model yüklemeleri bu cihazda saklanır. Yeniden yükle, genel Ayarlarınızı değiştirmeden kayıtlı motor ayarlarını geri yükler.",
+  "Current": "Geçerli",
+  "Loading": "Yükleniyor",
+  "Unloaded": "Kapatıldı",
+  "Failed": "Başarısız",
+  "Interrupted": "Kesintiye uğradı",
+  "Context {0} • {1} threads • Cache {2} • {3}": "Bağlam {0} • {1} iş parçacığı • Önbellek {2} • {3}",
+  "Loaded in {0} s": "{0} sn içinde yüklendi",
+  "Generated {0} tokens • last decode {1} tok/s": "{0} token üretildi • son decode {1} token/sn",
+  "Load again": "Yeniden yükle",
+  "Model file missing": "Model dosyası eksik",
+  "This saved model run is no longer available.": "Bu kayıtlı model çalıştırması artık kullanılamıyor.",
+  "Cannot load this saved run: the model or required draft file is missing, or its settings are invalid.": "Bu kayıtlı çalışma yüklenemiyor: model veya gerekli taslak dosyası eksik ya da ayarları geçersiz.",
+  "The saved model settings are not readable.": "Kaydedilen model ayarları okunamıyor.",
+  "The saved vision projector {0} is missing; this run will load as text-only.": "Kaydedilmiş görüntü projektörü {0} eksik; bu çalışma yalnızca metin olarak yüklenecek."
 }

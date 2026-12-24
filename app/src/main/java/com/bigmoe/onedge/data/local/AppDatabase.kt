@@ -8,19 +8,22 @@ import com.bigmoe.onedge.data.local.dao.ArtifactDao
 import com.bigmoe.onedge.data.local.dao.AttachmentDao
 import com.bigmoe.onedge.data.local.dao.ChatMessageDao
 import com.bigmoe.onedge.data.local.dao.ChatSessionDao
+import com.bigmoe.onedge.data.local.dao.ModelRunDao
 import com.bigmoe.onedge.data.local.entity.ArtifactEntity
 import com.bigmoe.onedge.data.local.entity.AttachmentEntity
 import com.bigmoe.onedge.data.local.entity.ChatMessageEntity
 import com.bigmoe.onedge.data.local.entity.ChatSessionEntity
+import com.bigmoe.onedge.data.local.entity.ModelRunEntity
 
 @Database(
     entities = [
         ChatSessionEntity::class,
         ChatMessageEntity::class,
         AttachmentEntity::class,
-        ArtifactEntity::class
+        ArtifactEntity::class,
+        ModelRunEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -29,4 +32,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun chatMessageDao(): ChatMessageDao
     abstract fun attachmentDao(): AttachmentDao
     abstract fun artifactDao(): ArtifactDao
+    abstract fun modelRunDao(): ModelRunDao
 }

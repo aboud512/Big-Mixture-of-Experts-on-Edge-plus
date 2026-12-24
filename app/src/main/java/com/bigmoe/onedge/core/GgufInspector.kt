@@ -59,9 +59,9 @@ data class GgufSummary(
      * Facts that can be read directly from the GGUF header. Deliberately excludes resident/expert
      * byte estimates: this inspector validates descriptors but does not calculate tensor storage.
      */
-    fun toModelFacts(): ModelFacts? {
+    fun toModelFacts(): GgufModelFacts? {
         if (architecture.isBlank() || kind == ModelKind.UNKNOWN) return null
-        return ModelFacts(
+        return GgufModelFacts(
             architecture = architecture,
             kind = kind,
             expertCount = expertCount,
@@ -79,7 +79,7 @@ data class GgufSummary(
 }
 
 /** Model characteristics verified from GGUF metadata, never inferred from the filename. */
-data class ModelFacts(
+data class GgufModelFacts(
     val architecture: String,
     val kind: ModelKind,
     val expertCount: Int,

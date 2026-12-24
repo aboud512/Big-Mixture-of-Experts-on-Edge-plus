@@ -11,6 +11,7 @@ import com.bigmoe.onedge.data.local.entity.ChatMessageEntity
 import com.bigmoe.onedge.data.local.entity.AttachmentEntity
 import com.bigmoe.onedge.data.local.entity.ArtifactEntity
 import com.bigmoe.onedge.data.local.entity.MessageRole
+import com.bigmoe.onedge.data.local.entity.ModelRunEntity
 import com.bigmoe.onedge.data.repository.ChatRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -140,6 +141,94 @@ class RoomDaoTest {
         assertEquals(artifact, db.artifactDao().findByPath(s.id, artifact.path))
         db.artifactDao().deleteById(artifact.id)
         assertNull(db.artifactDao().getById(artifact.id))
+    }
+
+    @Test
+    fun modelRunHistoryPersistsLoadConfigAndGenerationMeasurements() = runBlocking {
+        val run = ModelRunEntity(
+            id = "run-1",
+            modelPath = "/models/model.gguf",
+            modelName = "model.gguf",
+            mmprojPath = "/models/mmproj.gguf",
+            draftPath = null,
+            loadConfigJson = """{"version":1,"ints":[],"floats":[]}""",
+            startedAt = 1000L
+        )
+        val dao = db.modelRunDao()
+        dao.insert(run)
+        dao.markLoaded(
+            id = run.id,
+            finishedAt = 2500L,
+            loadSeconds = 1.5,
+            mmprojPath = run.mmprojPath,
+            draftPath = null,
+            warningMessage = null
+        )
+        dao.addGenerationStats(run.modelPath, 64, 3.25, 5000L)
+
+        val saved = dao.getById(run.id)!!
+        assertEquals(ModelRunEntity.LOADED, saved.status)
+        assertTrue(saved.isCurrent)
+        assertEquals(1.5, saved.loadSeconds!!, 0.0)
+        assertEquals(64L, saved.totalGeneratedTokens)
+        assertEquals(3.25, saved.lastTokensPerSecond!!, 0.0)
+        assertEquals(5000L, saved.lastGenerationAt)
+
+        dao.markCurrentUnloaded()
+        val unloaded = dao.getById(run.id)!!
+        assertEquals(ModelRunEntity.UNLOADED, unloaded.status)
+        assertEquals(false, unloaded.isCurrent)
+    }
+
+    @Test
+    fun previouslyCurrentModelBecomesUnloadedOnNextAppStart() = runBlocking {
+        val dao = db.modelRunDao()
+        val run = ModelRunEntity(
+            id = "previous-session",
+            modelPath = "/models/previous.gguf",
+            modelName = "previous.gguf",
+            loadConfigJson = "{}",
+            startedAt = 1000L
+        )
+        dao.insert(run)
+        dao.markLoaded(run.id, 1500L, 0.5, null, null, null)
+        assertTrue(dao.getById(run.id)!!.isCurrent)
+
+        dao.clearStaleCurrent()
+        val saved = dao.getById(run.id)!!
+        assertEquals(ModelRunEntity.UNLOADED, saved.status)
+        assertEquals(false, saved.isCurrent)
+    }
+
+    @Test
+    fun interruptedModelLoadIsRecoveredAndHistoryCanBePruned() = runBlocking {
+        val dao = db.modelRunDao()
+        dao.insert(
+            ModelRunEntity(
+                id = "interrupted",
+                modelPath = "/models/a.gguf",
+                modelName = "a.gguf",
+                loadConfigJson = "{}",
+                startedAt = 1000L
+            )
+        )
+        dao.insert(
+            ModelRunEntity(
+                id = "newer",
+                modelPath = "/models/b.gguf",
+                modelName = "b.gguf",
+                loadConfigJson = "{}",
+                startedAt = 2000L,
+                status = ModelRunEntity.FAILED
+            )
+        )
+
+        dao.recoverInterrupted(3000L)
+        assertEquals(ModelRunEntity.INTERRUPTED, dao.getById("interrupted")!!.status)
+        assertEquals("The app stopped while this model was loading.", dao.getById("interrupted")!!.errorMessage)
+        dao.prune(1)
+        assertEquals(null, dao.getById("interrupted"))
+        assertEquals("newer", dao.getRecent(10).single().id)
     }
 
     @Test

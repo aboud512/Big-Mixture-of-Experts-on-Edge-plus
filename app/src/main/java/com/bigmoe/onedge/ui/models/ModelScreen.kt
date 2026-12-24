@@ -57,10 +57,12 @@ import java.io.File
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import com.bigmoe.onedge.core.EngineState
-import com.bigmoe.onedge.core.ModelFacts
+import com.bigmoe.onedge.core.GgufModelFacts
 import com.bigmoe.onedge.core.ModelKind
 import com.bigmoe.onedge.core.ModelFile
 import com.bigmoe.onedge.core.ModelManager
+import com.bigmoe.onedge.data.local.ModelRunConfigCodec
+import com.bigmoe.onedge.data.local.entity.ModelRunEntity
 import com.bigmoe.onedge.core.SpecSource
 import com.bigmoe.onedge.data.local.datastore.AppVisualStyle
 import com.bigmoe.onedge.data.local.datastore.EngineSettings
@@ -183,6 +185,18 @@ fun ModelScreen(
                     onUnload = viewModel::unload,
                     onReload = viewModel::reloadCurrent
                 )
+            }
+
+            if (ui.modelRuns.isNotEmpty()) {
+                item {
+                    ModelRunHistoryCard(
+                        runs = ui.modelRuns,
+                        loadingRunId = ui.loadingRunId,
+                        canLoad = viewModel::canLoadRun,
+                        onLoadAgain = viewModel::loadRunAgain,
+                        onDelete = viewModel::deleteModelRun
+                    )
+                }
             }
 
             item { SupportedModelsCard() }
@@ -411,6 +425,81 @@ internal fun PendingLoadDialog(viewModel: ModelViewModel, pending: PendingLoad) 
 }
 
 @Composable
+private fun ModelRunHistoryCard(
+    runs: List<ModelRunEntity>,
+    loadingRunId: String?,
+    canLoad: (ModelRunEntity) -> Boolean,
+    onLoadAgain: (String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(tr("Model run history"), style = MaterialTheme.typography.titleMedium)
+            Text(
+                tr("Recent model loads are saved on this device. Load again restores the saved engine settings without changing your global Settings."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            runs.forEachIndexed { index, run ->
+                if (index > 0) androidx.compose.material3.HorizontalDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(run.modelName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        val status = when {
+                            run.isCurrent -> tr("Current")
+                            run.status == ModelRunEntity.LOADING -> tr("Loading")
+                            run.status == ModelRunEntity.LOADED -> tr("Loaded")
+                            run.status == ModelRunEntity.UNLOADED -> tr("Unloaded")
+                            run.status == ModelRunEntity.FAILED -> tr("Failed")
+                            run.status == ModelRunEntity.INTERRUPTED -> tr("Interrupted")
+                            else -> run.status
+                        }
+                        Text(status, style = MaterialTheme.typography.labelSmall, color = if (run.status == ModelRunEntity.FAILED || run.status == ModelRunEntity.INTERRUPTED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                    }
+                    Text(
+                        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(run.startedAt)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val config = ModelRunConfigCodec.decode(run.loadConfigJson)
+                    config?.let {
+                        Text(
+                            tr("Context {0} • {1} threads • Cache {2} • {3}", it.nCtx, it.nThreads, it.cacheMode.name, it.spec.name),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    run.loadSeconds?.takeIf { it > 0.0 }?.let {
+                        Text(tr("Loaded in {0} s", "%.1f".format(java.util.Locale.US, it)), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (run.totalGeneratedTokens > 0L) {
+                        Text(
+                            tr("Generated {0} tokens • last decode {1} tok/s", run.totalGeneratedTokens, run.lastTokensPerSecond?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    run.errorMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    run.warningMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = { onLoadAgain(run.id) },
+                            enabled = loadingRunId == null && !run.isCurrent && run.status != ModelRunEntity.LOADING && canLoad(run)
+                        ) { Text(if (loadingRunId == run.id) tr("Loading…") else tr("Load again")) }
+                        TextButton(onClick = { onDelete(run.id) }) { Text(tr("Remove")) }
+                        if (!File(run.modelPath).isFile) {
+                            Text(tr("Model file missing"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SupportedModelsCard() {
     AppCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -460,7 +549,7 @@ private fun ProjectorPicker(
 }
 
 @Composable
-private fun ModelFactsRows(facts: ModelFacts, modelSizeBytes: Long?) {
+private fun ModelFactsRows(facts: GgufModelFacts, modelSizeBytes: Long?) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)

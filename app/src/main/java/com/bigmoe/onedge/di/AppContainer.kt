@@ -10,6 +10,7 @@ import com.bigmoe.onedge.core.EngineNativeBridge
 import com.bigmoe.onedge.core.ModelManager
 import com.bigmoe.onedge.core.NativeEngineBackend
 import com.bigmoe.onedge.data.local.AppDatabase
+import com.bigmoe.onedge.data.local.ModelRunRepository
 import com.bigmoe.onedge.data.local.datastore.EngineSettingsDataStore
 import com.bigmoe.onedge.data.local.datastore.ChatComposerDataStore
 import com.bigmoe.onedge.data.repository.ArtifactRepository
@@ -65,7 +66,8 @@ class AppContainer(private val context: Context) {
             .addMigrations(
                 com.bigmoe.onedge.data.local.MIGRATION_2_3,
                 com.bigmoe.onedge.data.local.MIGRATION_3_4,
-                com.bigmoe.onedge.data.local.MIGRATION_4_5
+                com.bigmoe.onedge.data.local.MIGRATION_4_5,
+                com.bigmoe.onedge.data.local.MIGRATION_5_6
             )
             .fallbackToDestructiveMigration()
             .build()
@@ -85,6 +87,10 @@ class AppContainer(private val context: Context) {
             messageDao = database.chatMessageDao(),
             attachmentDao = database.attachmentDao()
         )
+    }
+
+    val modelRunRepository: ModelRunRepository by lazy {
+        ModelRunRepository(database.modelRunDao())
     }
 
     /** Loads libonedge-engine.so on first use (lazily, so a missing library cannot crash app start). */
@@ -133,7 +139,9 @@ class AppContainer(private val context: Context) {
     }
 
     val generationManager: com.bigmoe.onedge.core.GenerationManager by lazy {
-        com.bigmoe.onedge.core.GenerationManager(context.applicationContext, chatRepository, agentController, engineController, toolManager)
+        com.bigmoe.onedge.core.GenerationManager(
+            context.applicationContext, chatRepository, agentController, engineController, toolManager, modelRunRepository
+        )
     }
 
     /** `<external files>/metrics/session-<timestamp>.csv` (shared through FileProvider, see res/xml/file_paths.xml). */
@@ -189,13 +197,24 @@ class AppContainer(private val context: Context) {
     /** Called once from Application.onCreate: honours "load the last model on app start". */
     fun autoLoadLastModelIfEnabled() {
         appScope.launch {
+            modelRunRepository.recoverInterrupted()
             val base = settingsDataStore.settingsFlow.first()
             if (base.autoLoadLastModel && base.lastModelPath.isNotBlank() && File(base.lastModelPath).isFile) {
                 val s = autoSaveStore.settingsForModelPath(base.lastModelPath, base)
                 val projector = base.lastMmprojPath.takeIf { it.isNotBlank() && File(it).isFile }
                 val draftPath = if (s.spec.usesDraftFile(s.separateMtpDraftEnabled))
                     modelManager.draftForModel(base.lastModelPath) else null
-                engineController.loadModel(base.lastModelPath, s.toLoadConfig(), projector, draftPath)
+                val config = s.toLoadConfig()
+                val runId = modelRunRepository.beginLoad(
+                    base.lastModelPath, File(base.lastModelPath).name, projector, draftPath, config
+                )
+                val error = engineController.loadModel(base.lastModelPath, config, projector, draftPath)
+                if (error == null) {
+                    val info = (engineController.state.value as? com.bigmoe.onedge.core.EngineState.Ready)?.info
+                    modelRunRepository.markLoaded(runId, info?.loadSeconds, info?.mmprojPath, info?.draftModelPath, info?.loadWarning)
+                } else {
+                    modelRunRepository.markFailed(runId, error)
+                }
             }
         }
     }
