@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import com.bigmoe.onedge.core.EngineState
 import com.bigmoe.onedge.core.ModelFacts
+import com.bigmoe.onedge.core.ModelKind
 import com.bigmoe.onedge.core.ModelFile
 import com.bigmoe.onedge.core.ModelManager
 import com.bigmoe.onedge.core.SpecSource
@@ -468,7 +469,7 @@ private fun ModelFactsRows(facts: ModelFacts, modelSizeBytes: Long?) {
         ModelFactRow(tr("Architecture"), facts.architecture)
         ModelFactRow(
             tr("Model type"),
-            if (facts.kind.name == "MOE") tr("Mixture of Experts (MoE)") else tr("Dense")
+            if (facts.kind == ModelKind.MOE) tr("Mixture of Experts (MoE)") else tr("Dense")
         )
 
         if (facts.kind.name == "MOE" && facts.expertCount > 0) {
