@@ -57,6 +57,8 @@ import java.io.File
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import com.bigmoe.onedge.core.EngineState
+import com.bigmoe.onedge.core.GgufModelFacts
+import com.bigmoe.onedge.core.ModelKind
 import com.bigmoe.onedge.core.ModelFile
 import com.bigmoe.onedge.core.ModelManager
 import com.bigmoe.onedge.core.SpecSource
@@ -171,7 +173,17 @@ fun ModelScreen(
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { StatusCard(engine, settings, onUnload = viewModel::unload, onReload = viewModel::reloadCurrent) }
+            val loadedPath = (engine as? EngineState.Ready)?.info?.path
+            val loadedModelSizeBytes = ui.models.firstOrNull { it.path == loadedPath }?.sizeBytes
+            item {
+                StatusCard(
+                    engine,
+                    settings,
+                    modelSizeBytes = loadedModelSizeBytes,
+                    onUnload = viewModel::unload,
+                    onReload = viewModel::reloadCurrent
+                )
+            }
 
             item { SupportedModelsCard() }
 
@@ -448,9 +460,93 @@ private fun ProjectorPicker(
 }
 
 @Composable
+private fun ModelFactsRows(facts: GgufModelFacts, modelSizeBytes: Long?) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(tr("Model intelligence"), style = MaterialTheme.typography.titleSmall)
+        ModelFactRow(tr("Architecture"), facts.architecture)
+        ModelFactRow(
+            tr("Model type"),
+            if (facts.kind == ModelKind.MOE) tr("Mixture of Experts (MoE)") else tr("Dense")
+        )
+
+        if (facts.kind.name == "MOE" && facts.expertCount > 0) {
+            val experts = facts.expertUsedCount?.let {
+                "${formatFactNumber(facts.expertCount)} total • ${formatFactNumber(it)} per token"
+            } ?: "${formatFactNumber(facts.expertCount)} total"
+            ModelFactRow(tr("Experts"), experts)
+        }
+
+        if (facts.physicalLayerCount > 0) {
+            val layers = if (facts.layerVisitsPerToken > facts.physicalLayerCount) {
+                "${formatFactNumber(facts.physicalLayerCount)} stored • ${formatFactNumber(facts.layerVisitsPerToken)} visits per token"
+            } else {
+                formatFactNumber(facts.physicalLayerCount)
+            }
+            ModelFactRow(tr("Layers"), layers)
+        }
+        facts.contextLength?.let {
+            ModelFactRow(tr("Context length in GGUF"), "${formatFactNumber(it)} tokens")
+        }
+        facts.embeddingLength?.let {
+            ModelFactRow(tr("Embedding width"), formatFactNumber(it))
+        }
+
+        val tensorValue = when {
+            facts.totalTensorCount != null ->
+                "${formatFactNumber(facts.totalTensorCount)} total • ${formatFactNumber(facts.tensorCountInShard)} in first shard"
+            facts.shardCount != null && facts.shardCount > 1 ->
+                "${formatFactNumber(facts.tensorCountInShard)} in first shard"
+            else -> formatFactNumber(facts.tensorCountInShard)
+        }
+        if (facts.tensorCountInShard > 0L) ModelFactRow(tr("Tensor descriptors"), tensorValue)
+
+        if (facts.shardCount != null && facts.shardCount > 1L) {
+            val shard = facts.shardNo ?: 1L
+            ModelFactRow(
+                tr("GGUF shards"),
+                "${formatFactNumber(shard)} / ${formatFactNumber(facts.shardCount)}"
+            )
+        }
+        modelSizeBytes?.takeIf { it > 0L }?.let {
+            ModelFactRow(tr("Size on disk"), ModelManager.formatBytes(it))
+        }
+    }
+}
+
+@Composable
+private fun ModelFactRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            modifier = Modifier.weight(0.42f),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            value,
+            modifier = Modifier.weight(0.58f),
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+private fun formatFactNumber(value: Long): String =
+    java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(value)
+
+private fun formatFactNumber(value: Int): String = formatFactNumber(value.toLong())
+
+@Composable
 private fun StatusCard(
     engine: EngineState,
     settings: com.bigmoe.onedge.data.local.datastore.EngineSettings,
+    modelSizeBytes: Long?,
     onUnload: () -> Unit,
     onReload: () -> Unit
 ) {
@@ -488,6 +584,10 @@ private fun StatusCard(
                         else tr("Expert streaming ON • I/O–compute overlap: {0}", if (info.overlapActive) tr("active") else tr("not active")),
                         style = MaterialTheme.typography.labelSmall
                     )
+
+                    info.modelFacts?.let { facts ->
+                        ModelFactsRows(facts, modelSizeBytes)
+                    }
                     if (info.thinkControl == "none") {
                         Text(
                             tr("This model has no switch to turn thinking off."),

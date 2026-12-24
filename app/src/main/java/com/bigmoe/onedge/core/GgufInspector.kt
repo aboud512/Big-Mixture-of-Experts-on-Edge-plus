@@ -36,6 +36,62 @@ data class GgufSummary(
     val blockCount: Int = 0,
     /** Looped-layer structure (a range of layers that runs several times per token), or null for an ordinary model. */
     val loop: LoopInfo? = null
+) {
+    private fun architectureInteger(suffix: String): Long? =
+        identityMetadata["$architecture.$suffix"]?.toLongOrNull()?.takeIf { it > 0L }
+
+    val expertUsedCount: Int?
+        get() = architectureInteger("expert_used_count")
+            ?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
+
+    val contextLength: Long? get() = architectureInteger("context_length")
+    val embeddingLength: Long? get() = architectureInteger("embedding_length")
+
+    /** Physical/stored layers, accounting for the two GGUF loop layouts already parsed above. */
+    val physicalLayerCount: Int
+        get() = loop?.physicalLayers(blockCount) ?: blockCount
+
+    /** Number of layer visits a token makes; differs from physical layers for looped models. */
+    val layerVisitsPerToken: Int
+        get() = loop?.layerVisits(blockCount) ?: blockCount
+
+    /**
+     * Facts that can be read directly from the GGUF header. Deliberately excludes resident/expert
+     * byte estimates: this inspector validates descriptors but does not calculate tensor storage.
+     */
+    fun toModelFacts(): GgufModelFacts? {
+        if (architecture.isBlank() || kind == ModelKind.UNKNOWN) return null
+        return GgufModelFacts(
+            architecture = architecture,
+            kind = kind,
+            expertCount = expertCount,
+            expertUsedCount = expertUsedCount,
+            physicalLayerCount = physicalLayerCount,
+            layerVisitsPerToken = layerVisitsPerToken,
+            contextLength = contextLength,
+            embeddingLength = embeddingLength,
+            tensorCountInShard = tensorCount,
+            totalTensorCount = splitTensorCount,
+            shardNo = splitNo,
+            shardCount = splitCount
+        )
+    }
+}
+
+/** Model characteristics verified from GGUF metadata, never inferred from the filename. */
+data class GgufModelFacts(
+    val architecture: String,
+    val kind: ModelKind,
+    val expertCount: Int,
+    val expertUsedCount: Int?,
+    val physicalLayerCount: Int,
+    val layerVisitsPerToken: Int,
+    val contextLength: Long?,
+    val embeddingLength: Long?,
+    val tensorCountInShard: Long,
+    val totalTensorCount: Long?,
+    val shardNo: Long?,
+    val shardCount: Long?
 )
 
 /** How a looped model's GGUF stores its layers. */
