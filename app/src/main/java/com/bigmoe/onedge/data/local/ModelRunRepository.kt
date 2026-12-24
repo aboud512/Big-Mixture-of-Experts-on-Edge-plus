@@ -27,7 +27,7 @@ class ModelRunRepository(
         draftPath: String?,
         config: LoadConfig
     ): String = withContext(io) {
-        dao.clearCurrent()
+        dao.markCurrentUnloaded()
         val id = UUID.randomUUID().toString()
         dao.insert(
             ModelRunEntity(
@@ -96,9 +96,10 @@ class ModelRunRepository(
     fun canLoad(run: ModelRunEntity): Boolean {
         if (!File(run.modelPath).isFile) return false
         val config = ModelRunConfigCodec.decode(run.loadConfigJson) ?: return false
-        if (config.spec.usesDraftFile(config.spec == com.bigmoe.onedge.core.SpecSource.DSPARK || run.draftPath != null) &&
-            run.draftPath.isNullOrBlank()
-        ) return false
+        val needsDraft = config.spec.usesDraftFile(
+            separateMtpDraftEnabled = run.draftPath != null
+        )
+        if (needsDraft && (run.draftPath.isNullOrBlank() || !File(run.draftPath).isFile)) return false
         return true
     }
 }
