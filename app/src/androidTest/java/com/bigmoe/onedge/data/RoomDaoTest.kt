@@ -180,6 +180,26 @@ class RoomDaoTest {
     }
 
     @Test
+    fun previouslyCurrentModelBecomesUnloadedOnNextAppStart() = runBlocking {
+        val dao = db.modelRunDao()
+        val run = ModelRunEntity(
+            id = "previous-session",
+            modelPath = "/models/previous.gguf",
+            modelName = "previous.gguf",
+            loadConfigJson = "{}",
+            startedAt = 1000L
+        )
+        dao.insert(run)
+        dao.markLoaded(run.id, 1500L, 0.5, null, null, null)
+        assertTrue(dao.getById(run.id)!!.isCurrent)
+
+        dao.clearStaleCurrent()
+        val saved = dao.getById(run.id)!!
+        assertEquals(ModelRunEntity.UNLOADED, saved.status)
+        assertEquals(false, saved.isCurrent)
+    }
+
+    @Test
     fun interruptedModelLoadIsRecoveredAndHistoryCanBePruned() = runBlocking {
         val dao = db.modelRunDao()
         dao.insert(
