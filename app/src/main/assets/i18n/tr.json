@@ -557,5 +557,17 @@
 "“{0}” is too big for this phone to run safely.": "\"{0}\" bu telefonda güvenle çalışamayacak kadar büyük.",
 "“{0}” will be removed from this phone. Your current settings stay as they are.": "\"{0}\" bu telefondan kaldırılacak. Mevcut ayarlarınız olduğu gibi kalır.",
 "‹ Previous": "‹ Önceki",
-"≈ %.1f tok/s (estimate)": "≈ %.1f token/sn (tahmin)"
+"≈ %.1f tok/s (estimate)": "≈ %.1f token/sn (tahmin)",
+  "Model intelligence": "Model bilgileri",
+  "Architecture": "Mimari",
+  "Model type": "Model türü",
+  "Mixture of Experts (MoE)": "Uzman Karışımı (MoE)",
+  "Dense": "Yoğun",
+  "Experts": "Uzmanlar",
+  "Layers": "Katmanlar",
+  "Context length in GGUF": "GGUF bağlam uzunluğu",
+  "Embedding width": "Gömme genişliği",
+  "Tensor descriptors": "Tensor tanımlayıcıları",
+  "GGUF shards": "GGUF parçaları",
+  "Size on disk": "Diskteki boyut"
 }
