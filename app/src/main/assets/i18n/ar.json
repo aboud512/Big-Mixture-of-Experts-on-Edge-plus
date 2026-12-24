@@ -801,5 +801,21 @@
   "Embedding width": "عرض التضمين",
   "Tensor descriptors": "واصفات Tensor",
   "GGUF shards": "أجزاء GGUF",
-  "Size on disk": "الحجم على القرص"
+  "Size on disk": "الحجم على القرص",
+  "Model run history": "سجل تشغيل الموديلات",
+  "Recent model loads are saved on this device. Load again restores the saved engine settings without changing your global Settings.": "عمليات تحميل الموديلات الأخيرة محفوظة على هذا الجهاز. خيار إعادة التحميل يسترجع إعدادات المحرك المحفوظة دون تغيير إعداداتك العامة.",
+  "Current": "الحالي",
+  "Loading": "جارٍ التحميل",
+  "Unloaded": "تم إلغاء التحميل",
+  "Failed": "فشل",
+  "Interrupted": "انقطع",
+  "Context {0} • {1} threads • Cache {2} • {3}": "السياق {0} • خيوط {1} • الذاكرة المؤقتة {2} • {3}",
+  "Loaded in {0} s": "تم التحميل خلال {0} ث",
+  "Generated {0} tokens • last decode {1} tok/s": "تولّد {0} رمز • سرعة آخر توليد {1} رمز/ث",
+  "Load again": "تحميل مرة أخرى",
+  "Model file missing": "ملف الموديل غير موجود",
+  "This saved model run is no longer available.": "سجل تشغيل الموديل هذا لم يعد متوفراً.",
+  "Cannot load this saved run: the model or required draft file is missing, or its settings are invalid.": "تعذّر تحميل هذا السجل: ملف الموديل أو ملف المسودة المطلوب مفقود، أو إعداداته غير صالحة.",
+  "The saved model settings are not readable.": "تعذّرت قراءة إعدادات الموديل المحفوظة.",
+  "The saved vision projector {0} is missing; this run will load as text-only.": "ملف مسقط الرؤية المحفوظ {0} غير موجود؛ سيتم تحميل الموديل كنص فقط."
 }
