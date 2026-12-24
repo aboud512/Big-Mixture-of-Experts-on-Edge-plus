@@ -72,7 +72,7 @@ object ModelRunConfigCodec {
             predictSpecMax = i[16],
             routeAhead = i[17],
             rowStream = i[23] != 0,
-            loadAllExpertsForBenchmark = i[40] != 0,
+            loadAllExpertsForBenchmark = i[41] != 0,
             releaseMmap = i[24] != 0,
             spec = enumByCode(SpecSource.values(), i[18]) { it.code },
             draftMax = i[19],
