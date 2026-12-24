@@ -2,6 +2,7 @@ package com.bigmoe.onedge.core
 
 import android.content.Context
 import com.bigmoe.onedge.data.repository.ChatRepository
+import com.bigmoe.onedge.data.local.ModelRunRepository
 import com.bigmoe.onedge.data.repository.ChatSessionDomainModel
 import com.bigmoe.onedge.tools.ConfirmationHandler
 import com.bigmoe.onedge.tools.ConfirmationRequest
@@ -18,7 +19,8 @@ class GenerationManager(
     private val repository: ChatRepository,
     private val agentController: AgentController,
     private val engineController: EngineController,
-    private val toolManager: ToolManager
+    private val toolManager: ToolManager,
+    private val modelRunRepository: ModelRunRepository? = null
 ) {
     data class State(
         val sessionId: String? = null,
@@ -80,6 +82,7 @@ class GenerationManager(
     fun start(session: ChatSessionDomainModel, request: AgentRequest, sink: MessageSink): Boolean {
         if (generationJob?.isActive == true) return false
         val started = System.currentTimeMillis()
+        val modelPathAtStart = (engineController.state.value as? EngineState.Ready)?.info?.path
         val total = (engineController.state.value as? EngineState.Ready)?.info?.nCtx ?: 0
         terminalState = "FINISHED"
         lastAssistantMessageId = null
@@ -214,6 +217,11 @@ class GenerationManager(
                         )
                     }
                     repository.finishGeneration(session.id, elapsed, final.generatedTokens, final.contextUsed, final.contextTotal, final.notice, terminalState)
+                    modelPathAtStart?.let { path ->
+                        runCatching {
+                            modelRunRepository?.recordGeneration(path, final.generatedTokens, final.decodeTokensPerSecond)
+                        }
+                    }
                     _state.value = final.copy(active = false, elapsedMs = elapsed)
                     clockJob?.cancel()
                     persistenceJob?.cancel()
