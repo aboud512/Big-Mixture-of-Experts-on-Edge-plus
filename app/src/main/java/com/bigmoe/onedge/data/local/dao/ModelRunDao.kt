@@ -75,6 +75,13 @@ interface ModelRunDao {
 
     @Query("""
         UPDATE model_runs
+        SET status = 'UNLOADED', is_current = 0
+        WHERE is_current = 1 AND status = 'LOADED'
+    """)
+    suspend fun clearStaleCurrent()
+
+    @Query("""
+        UPDATE model_runs
         SET total_generated_tokens = total_generated_tokens + :generatedTokens,
             last_tokens_per_second = :tokensPerSecond,
             last_generation_at = :generatedAt
