@@ -11,6 +11,7 @@ import com.bigmoe.onedge.data.local.entity.ChatMessageEntity
 import com.bigmoe.onedge.data.local.entity.AttachmentEntity
 import com.bigmoe.onedge.data.local.entity.ArtifactEntity
 import com.bigmoe.onedge.data.local.entity.MessageRole
+import com.bigmoe.onedge.data.local.entity.ModelRunEntity
 import com.bigmoe.onedge.data.repository.ChatRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
