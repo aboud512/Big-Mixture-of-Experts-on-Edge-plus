@@ -249,30 +249,32 @@ void DenseWeights::advise_random_mapped() {
 // says how many MiB did, on stderr and in pin_refused_bytes(), because a SILENT mix would make an
 // A/B against anon meaningless in exactly the direction that flatters the feature.
 bool DenseWeights::read_anonymous() {
-    // Not const: the store can run out part way. A plan sizes the pinned set against a total that
-    // is read once and then moves, so a refusal here is something that happens rather than a bug,
-    // and a run that stopped loading for it would be worse than one a little slower. From the
-    // first refusal on, the remaining tensors are ordinary buffers - the mode every other
-    // platform already runs in - and the amount is kept for the telemetry.
     bool pinned = mode_ == DenseWeightsMode::Pinned;
     const uint64_t chunk = 8ull << 20;
     uint64_t total = 0;
     bufs_.reserve(tensors_.size());
     buf_sz_.reserve(tensors_.size());
+    tensor_outcomes_.clear();
+    tensor_outcomes_.reserve(tensors_.size());
     if (pinned) pinned_.reserve(tensors_.size());
-    for (const DenseTensorRef & d : tensors_) {
+    for (size_t tensor_index = 0; tensor_index < tensors_.size(); ++tensor_index) {
+        const DenseTensorRef & d = tensors_[tensor_index];
         if (!d.tensor || d.size == 0) continue;
+        DenseTensorOutcome outcome;
+        outcome.tensor_index = tensor_index;
+        outcome.payload_bytes = d.size;
         if (d.file_idx < 0 || d.file_idx >= (int) readers_.size()) {
             log_printf(LogLevel::Error, "dense tensor points at shard %d of %zu", d.file_idx, readers_.size());
+            outcome.fallback = DenseFallbackReason::ReadFailed;
+            tensor_outcomes_.push_back(outcome);
             return false;
         }
         void * buf = nullptr;
         pio::PinnedAlloc pa;
-        const size_t held = (size_t) d.size + pio::tensor_tail_slack(); // readable past the last block
-        // A tensor larger than one buffer may be was never going to fit and says nothing about
-        // the store's total: it takes an ordinary buffer alone, and the tensors after it still pin.
+        const size_t held = (size_t) d.size + pio::tensor_tail_slack();
         const bool too_big = pinned && held > pio::pinned_max_bytes();
         bool pin_this = pinned && !too_big;
+        if (too_big) outcome.fallback = DenseFallbackReason::ExceedsPinnedBufferLimit;
         if (pin_this && !pio::pinned_alloc(held, &pa)) {
             log_printf(LogLevel::Warn,
                        "pinned dense buffer %llu MiB refused after %llu MiB (per-buffer ceiling %llu MiB); "
@@ -281,31 +283,41 @@ bool DenseWeights::read_anonymous() {
                        (unsigned long long) (pio::pinned_max_bytes() >> 20));
             pinned = false;
             pin_this = false;
+            outcome.fallback = DenseFallbackReason::PinnedAllocationRefused;
         }
         if (pin_this) {
-            pinned_.push_back(pa); // tracked for shutdown even if a chunk read below fails
+            pinned_.push_back(pa);
             buf = pa.base;
+            outcome.allocation = DenseAllocationKind::Pinned;
         } else {
             if (mode_ == DenseWeightsMode::Pinned) pin_refused_bytes_ += d.size;
-            // Aligned for the reader that fills it, and to a page for the sensor and the drop that
-            // later clip this buffer to pages.
             buf = pio::alloc_aligned(readers_[(size_t) d.file_idx]->buffer_align(), held);
             if (!buf) {
                 log_printf(LogLevel::Error, "dense buffer alloc %llu failed", (unsigned long long) d.size);
+                outcome.fallback = DenseFallbackReason::AnonymousAllocationFailed;
+                tensor_outcomes_.push_back(outcome);
                 return false;
             }
-            bufs_.push_back(buf); // tracked for shutdown even if a chunk read below fails
+            bufs_.push_back(buf);
+            outcome.allocation = DenseAllocationKind::Anonymous;
         }
-        bases_.push_back(buf); // what the sensor probes, whichever allocator produced it
+        outcome.allocation_bytes = held;
+        bases_.push_back(buf);
         buf_sz_.push_back((size_t) d.size);
         for (uint64_t done = 0; done < d.size;) {
             const uint64_t n = std::min<uint64_t>(chunk, d.size - done);
-            if (readers_[(size_t) d.file_idx]->read(0, (char *) buf + done, d.file_off + done, n) < 0) return false;
+            if (readers_[(size_t) d.file_idx]->read(0, (char *) buf + done, d.file_off + done, n) < 0) {
+                outcome.fallback = DenseFallbackReason::ReadFailed;
+                tensor_outcomes_.push_back(outcome);
+                return false;
+            }
             done += n;
         }
-        d.tensor->data = buf; // rebind the model weight onto its private copy
-        for (ggml_tensor * alias : d.aliases)
-            alias->data = buf; // and every twin over the same bytes, onto the same copy
+        outcome.read_completed = true;
+        d.tensor->data = buf;
+        for (ggml_tensor * alias : d.aliases) alias->data = buf;
+        outcome.aliases_rebound = true;
+        tensor_outcomes_.push_back(outcome);
         total += d.size;
     }
     if (pin_refused_bytes_)
