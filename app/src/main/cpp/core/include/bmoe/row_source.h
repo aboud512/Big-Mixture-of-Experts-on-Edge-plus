@@ -27,13 +27,16 @@ namespace bmoe {
 // and `resident_bytes` what they occupy now: the pair the policy is judged on.
 struct RowSourceStats {
     uint64_t table_bytes = 0;
-    uint64_t resident_bytes = 0;
+    uint64_t resident_bytes = 0;      // logical committed bytes; not OS-resident bytes
+    uint64_t peak_resident_bytes = 0; // high-water mark of logical committed bytes
     uint64_t gathers = 0;      // gather() calls (one per row-gather node executed)
     uint64_t rows = 0;         // row indices asked for, duplicates included
     uint64_t slab_reads = 0;   // reads actually issued to flash (the misses)
     uint64_t bytes_read = 0;   // bytes those reads moved
     uint64_t evictions = 0;    // slabs handed back to stay inside the budget
-    uint64_t materialized = 0; // whole-table fallbacks taken (see materialize())
+    uint64_t materialized = 0; // whole-table fallbacks completed (see materialize())
+    uint64_t materialized_bytes = 0; // logical table bytes successfully materialized
+    uint64_t materialize_time_ns = 0; // cumulative steady-clock duration of successful materialize calls
     uint64_t io_errors = 0;    // failed fetches; any non-zero value means a decode read garbage
 };
 
