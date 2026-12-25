@@ -458,6 +458,16 @@ void DeviceExpertArena::release() {
     free_slots();
 }
 
+size_t DeviceExpertArena::backend_allocated_bytes() const {
+    size_t total = 0;
+    for (ggml_backend_buffer_t b : slot_buf_)
+        if (b) total += ggml_backend_buffer_get_size(b);
+    for (const auto & group : dense_slot_)
+        for (ggml_backend_buffer_t b : group)
+            if (b) total += ggml_backend_buffer_get_size(b);
+    return total;
+}
+
 void DeviceExpertArena::place(bool on_device) {
     if (on_device == on_device_) return;
     if (on_device && !slots_held()) return; // nothing to bind to: the caller did not acquire()
