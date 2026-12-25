@@ -35,6 +35,13 @@ struct CheckpointContexts {
     common_speculative * spec = nullptr;
 };
 
+struct CheckpointMemoryStats {
+    uint64_t target_bytes = 0;
+    uint64_t draft_bytes = 0;
+    uint64_t speculative_bytes = 0;
+    uint64_t total_bytes = 0;
+};
+
 class ContextCheckpoints {
 public:
     // max_count: checkpoints kept, the oldest dropped first (0 = none). min_step: the least spacing
@@ -59,6 +66,7 @@ public:
 
     size_t count() const { return list_.size(); }
     size_t bytes() const;
+    CheckpointMemoryStats memory_stats() const;
 
 private:
     std::vector<common_prompt_checkpoint> list_;
