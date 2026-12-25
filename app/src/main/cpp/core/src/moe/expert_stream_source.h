@@ -347,6 +347,8 @@ private:
     int32_t chead_ = -1, ctail_ = -1;
     uint32_t cgen_ = 0;
     size_t cresident_ = 0;
+    std::atomic<uint64_t> os_sampled_pages_{0};
+    std::atomic<uint64_t> os_sampled_resident_pages_{0};
     long long chits_ = 0, clookups_ = 0;
 
     // ── speculative prefetch queue (all fields guarded by io_mtx_) ──
