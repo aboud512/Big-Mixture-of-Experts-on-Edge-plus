@@ -49,6 +49,20 @@ struct DenseTensorRef {
     std::vector<ggml_tensor *> aliases;
 };
 
+enum class DenseAllocationKind : uint8_t { Unknown, Anonymous, Pinned };
+enum class DenseFallbackReason : uint8_t {
+    None, ExceedsPinnedBufferLimit, PinnedAllocationRefused, AnonymousAllocationFailed, ReadFailed
+};
+struct DenseTensorOutcome {
+    uint64_t tensor_index = 0;
+    uint64_t payload_bytes = 0;
+    uint64_t allocation_bytes = 0;
+    DenseAllocationKind allocation = DenseAllocationKind::Unknown;
+    DenseFallbackReason fallback = DenseFallbackReason::None;
+    bool read_completed = false;
+    bool aliases_rebound = false;
+};
+
 class DenseWeights {
 public:
     // Both defined in the .cpp: the row policy is an incomplete type here, and a defaulted
@@ -113,6 +127,7 @@ public:
     // Bytes of the dense set that asked for the reclaim-exempt store and were refused it, and so
     // are held as ordinary memory. 0 when the store granted everything, or was never asked.
     uint64_t pin_refused_bytes() const { return pin_refused_bytes_; }
+    const std::vector<DenseTensorOutcome> & tensor_outcomes() const { return tensor_outcomes_; }
 
     void shutdown();
 
@@ -172,6 +187,7 @@ private:
 
     double resident_frac_ = -1.0; // last sampled dense residency; -1 = never/unmeasured
     uint64_t pin_refused_bytes_ = 0;
+    std::vector<DenseTensorOutcome> tensor_outcomes_;
 };
 
 } // namespace bmoe

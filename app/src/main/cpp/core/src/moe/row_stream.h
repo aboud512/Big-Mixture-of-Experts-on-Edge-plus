@@ -116,7 +116,8 @@ private:
     uint32_t gen_ = 0;               // gather generation, stamped on the slabs the current node needs
     std::vector<uint64_t> need_;     // scratch: the slabs of the gather in flight (eval thread only)
 
-    std::atomic<uint64_t> resident_bytes_{0};
+    std::atomic<uint64_t> resident_bytes_{0}; // logical committed bytes, not OS residency
+    std::atomic<uint64_t> peak_resident_bytes_{0};
     // Counters are written on the eval thread and read by the metrics thread; relaxed atomics keep
     // that honest without pretending the pair is a consistent snapshot.
     std::atomic<uint64_t> gathers_{0};
@@ -125,6 +126,8 @@ private:
     std::atomic<uint64_t> bytes_read_{0};
     std::atomic<uint64_t> evictions_{0};
     std::atomic<uint64_t> materialized_{0};
+    std::atomic<uint64_t> materialized_bytes_{0};
+    std::atomic<uint64_t> materialize_time_ns_{0};
     std::atomic<uint64_t> io_errors_{0};
 };
 

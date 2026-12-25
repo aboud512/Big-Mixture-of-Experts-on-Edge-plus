@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <chrono>
 
 namespace bmoe {
 
@@ -143,7 +144,10 @@ bool RowStream::fetch_slab(Table & t, uint64_t s) {
     }
     t.resident[(size_t) s] = 1;
     touch(t, s);
-    resident_bytes_.fetch_add(commit, std::memory_order_relaxed);
+    const uint64_t now = resident_bytes_.fetch_add(commit, std::memory_order_relaxed) + commit;
+    uint64_t peak = peak_resident_bytes_.load(std::memory_order_relaxed);
+    while (peak < now && !peak_resident_bytes_.compare_exchange_weak(
+               peak, now, std::memory_order_relaxed, std::memory_order_relaxed)) {}
     slab_reads_.fetch_add(1, std::memory_order_relaxed);
     bytes_read_.fetch_add((uint64_t) got, std::memory_order_relaxed);
     return true;
@@ -217,6 +221,7 @@ bool RowStream::gather(const ggml_tensor * table, const int32_t * idx, int n) {
 }
 
 bool RowStream::materialize(const ggml_tensor * table) {
+    const auto started = std::chrono::steady_clock::now();
     Table * t = find(table);
     if (!t) return true;
     if (t->whole) return true;
@@ -236,6 +241,10 @@ bool RowStream::materialize(const ggml_tensor * table) {
     }
     t->whole = true;
     materialized_.fetch_add(1, std::memory_order_relaxed);
+    materialized_bytes_.fetch_add(t->ref.size, std::memory_order_relaxed);
+    materialize_time_ns_.fetch_add((uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                       std::chrono::steady_clock::now() - started).count(),
+                                   std::memory_order_relaxed);
     return true;
 }
 
@@ -243,12 +252,15 @@ RowSourceStats RowStream::stats() const {
     RowSourceStats s;
     s.table_bytes = table_bytes_;
     s.resident_bytes = resident_bytes_.load(std::memory_order_relaxed);
+    s.peak_resident_bytes = peak_resident_bytes_.load(std::memory_order_relaxed);
     s.gathers = gathers_.load(std::memory_order_relaxed);
     s.rows = rows_.load(std::memory_order_relaxed);
     s.slab_reads = slab_reads_.load(std::memory_order_relaxed);
     s.bytes_read = bytes_read_.load(std::memory_order_relaxed);
     s.evictions = evictions_.load(std::memory_order_relaxed);
     s.materialized = materialized_.load(std::memory_order_relaxed);
+    s.materialized_bytes = materialized_bytes_.load(std::memory_order_relaxed);
+    s.materialize_time_ns = materialize_time_ns_.load(std::memory_order_relaxed);
     s.io_errors = io_errors_.load(std::memory_order_relaxed);
     return s;
 }

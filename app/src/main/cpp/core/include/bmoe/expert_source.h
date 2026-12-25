@@ -71,7 +71,9 @@ public:
         double mgmt_seconds = 0.0;         // cache management: vm commit + evict + LRU bookkeeping
         long long cache_hits = 0;          // expert lookups served from the cache
         long long cache_lookups = 0;       // total expert lookups (hits + misses)
-        uint64_t cache_resident_bytes = 0; // currently resident cached slice bytes
+        uint64_t cache_resident_bytes = 0; // logical committed slice bytes, not OS residency
+        uint64_t os_sampled_pages = 0;      // pages probed by the most recent cache residency sample
+        uint64_t os_sampled_resident_pages = 0; // resident pages among that sample
         double stall_seconds = 0.0;        // overlap: cumulative wall time during which at least one compute
                                            // thread was stalled on a streamed expert — the UNION of stalled
                                            // intervals, not a per-thread sum (0 when serial). Includes an

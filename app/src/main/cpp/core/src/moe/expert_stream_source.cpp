@@ -790,6 +790,8 @@ double ExpertStreamSource::cache_lost_frac(int n) {
             break; // one page per entry: the entry was written whole, so it is lost whole or not at all
         }
     }
+    os_sampled_pages_.store((uint64_t) sampled, std::memory_order_relaxed);
+    os_sampled_resident_pages_.store((uint64_t) resident, std::memory_order_relaxed);
     if (sampled == 0) return -1.0;
     return 1.0 - (double) resident / (double) sampled;
 }
@@ -1596,6 +1598,8 @@ IExpertSource::Stats ExpertStreamSource::stats() const {
     s.cache_hits = chits_;
     s.cache_lookups = clookups_;
     s.cache_resident_bytes = (uint64_t) cresident_;
+    s.os_sampled_pages = os_sampled_pages_.load(std::memory_order_relaxed);
+    s.os_sampled_resident_pages = os_sampled_resident_pages_.load(std::memory_order_relaxed);
     s.stall_seconds = stall_union_.total_ns() / 1e9;
     s.cache_budget_bytes = (uint64_t) cache_max_;
     s.cache_resizes = cache_resizes_;

@@ -138,6 +138,8 @@ public:
     uint64_t read_bytes() const { return read_bytes_.load(); }
     double stall_seconds() const { return stall_ns_.load() * 1e-9; }
     size_t slot_bytes() const { return slot_bytes_; }
+    // Backend-reported allocation sizes; distinct from logical slot sizing.
+    size_t backend_allocated_bytes() const;
     int n_slots() const { return n_slots_; }
     size_t dense_slot_bytes() const { return dense_slot_bytes_; }
     int dense_converted() const { return dense_converted_; }

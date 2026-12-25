@@ -89,6 +89,26 @@ void ContextCheckpoints::drop_after(int64_t n) {
         list_.end());
 }
 
+CheckpointMemoryStats ContextCheckpoints::memory_stats() const {
+    CheckpointMemoryStats out;
+    for (const common_prompt_checkpoint & k : list_) {
+        const uint64_t target = (uint64_t) k.data_tgt.size();
+        const uint64_t draft = (uint64_t) k.data_dft.size();
+        const uint64_t speculative = (uint64_t) k.data_spec.size();
+        // Saturate rather than wrap if an aggregate exceeds uint64_t.
+        const auto add = [](uint64_t & dst, uint64_t value) {
+            dst = value > UINT64_MAX - dst ? UINT64_MAX : dst + value;
+        };
+        add(out.target_bytes, target);
+        add(out.draft_bytes, draft);
+        add(out.speculative_bytes, speculative);
+        add(out.total_bytes, target);
+        add(out.total_bytes, draft);
+        add(out.total_bytes, speculative);
+    }
+    return out;
+}
+
 size_t ContextCheckpoints::bytes() const {
     size_t b = 0;
     for (const common_prompt_checkpoint & k : list_)

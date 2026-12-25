@@ -5,6 +5,7 @@
 #include "ggml-alloc.h"
 #include "ggml.h"
 
+#include <algorithm>
 #include <cstdint>
 
 namespace bmoe::detail {
@@ -64,6 +65,7 @@ bool PrefillDevice::init_state(ggml_backend_dev_t dev,
         ggml_tensor * t = states[i];
         ggml_tensor * s = twins[i];
         tmp.resize(ggml_nbytes(t));
+        host_staging_peak_bytes_ = std::max(host_staging_peak_bytes_, tmp.capacity());
         ggml_backend_tensor_get(t, tmp.data(), 0, tmp.size());
         ggml_backend_tensor_set(s, tmp.data(), 0, tmp.size());
         Entry e;
@@ -92,6 +94,14 @@ void PrefillDevice::drop_host_state() const {
         const uintptr_t hi = ((uintptr_t) e.host.data + ggml_nbytes(e.t)) & ~(page - 1);
         if (hi > lo) pio::vm_drop_anon_pages((void *) lo, (size_t) (hi - lo));
     }
+}
+
+size_t PrefillDevice::backend_allocated_bytes() const {
+    size_t total = 0;
+    if (buf_) total += ggml_backend_buffer_get_size(buf_);
+    if (data_buf_) total += ggml_backend_buffer_get_size(data_buf_);
+    if (state_buf_) total += ggml_backend_buffer_get_size(state_buf_);
+    return total;
 }
 
 void PrefillDevice::apply(ggml_tensor * t, const Binding & b) {
