@@ -94,6 +94,14 @@ void PrefillDevice::drop_host_state() const {
     }
 }
 
+size_t PrefillDevice::backend_allocated_bytes() const {
+    size_t total = 0;
+    if (buf_) total += ggml_backend_buffer_get_size(buf_);
+    if (data_buf_) total += ggml_backend_buffer_get_size(data_buf_);
+    if (state_buf_) total += ggml_backend_buffer_get_size(state_buf_);
+    return total;
+}
+
 void PrefillDevice::apply(ggml_tensor * t, const Binding & b) {
     t->buffer = b.buffer;
     t->data = b.data;
