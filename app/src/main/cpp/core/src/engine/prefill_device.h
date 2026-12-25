@@ -57,6 +57,8 @@ public:
     // pages back in, so they are handed back again.
     void clear_state();
     size_t state_bytes() const { return state_bytes_; }
+    // Backend-reported allocation sizes; distinct from summed logical tensor bytes.
+    size_t backend_allocated_bytes() const;
 
     // Placement for the NEXT graph. Idempotent; cheap (three stores per tensor).
     void place(bool on_device);
