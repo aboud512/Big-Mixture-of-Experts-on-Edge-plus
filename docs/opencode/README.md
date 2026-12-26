@@ -109,6 +109,9 @@
 
 المراجع أدناه من المشروع الأصلي، وتستخدم لفهم التصميم والنتائج لا لنسخ الأرقام باعتبارها ضماناً:
 
+- [Qwen3.6-35B-A3B — model card](https://huggingface.co/Qwen/Qwen3.6-35B-A3B)
+- [Qwen3.6 GGUF collection and quantization sizes](https://huggingface.co/ggml-org/Qwen3.6-35B-A3B-GGUF)
+
 - [Benchmark method](https://github.com/Helldez/BigMoeOnEdge/blob/main/docs/benchmark-method.md)
 - [Cache sizing](https://github.com/Helldez/BigMoeOnEdge/blob/main/docs/cache-sizing.md)
 - [MTP decoding](https://github.com/Helldez/BigMoeOnEdge/blob/main/docs/mtp.md)
